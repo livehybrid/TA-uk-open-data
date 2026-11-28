@@ -71,7 +71,7 @@ jobs:
 
   deploy-scde:
     needs: package
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/deploy-scde.yml@main
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/deploy-scde.yml@v1
     with:
       force: ${{ inputs.force }}
     secrets:

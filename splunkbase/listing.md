@@ -1,7 +1,7 @@
 # UK Open Data — Carbon Intensity & NHS A&E — Splunkbase listing copy
 
 > Source of truth for the Splunkbase listing fields. Keep in sync with each release.
-> Compatibility: Splunk Enterprise 9.0+ or Splunk Cloud (modular-input add-on, built with the UCC framework).
+> Compatibility: Splunk Enterprise 10.4+ or Splunk Cloud (modular-input add-on, built with the UCC framework).
 
 ## Short Description (max 380 chars)
 
