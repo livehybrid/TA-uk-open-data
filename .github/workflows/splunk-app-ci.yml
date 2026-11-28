@@ -36,7 +36,7 @@ jobs:
       matrix: ${{ steps.v.outputs.matrix }}
     steps:
       - id: v
-        uses: livehybrid/deploy-splunk-app-action/splunk-versions@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-versions@v1
 
   package:
     # ubuntu-24.04 because ubuntu-latest (26.04) has no Python 3.9.
@@ -55,7 +55,7 @@ jobs:
 
       - name: Determine version
         id: version
-        uses: livehybrid/deploy-splunk-app-action/app-version@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/app-version@v1
 
       - name: Install UCC framework
         run: pip install --upgrade splunk-add-on-ucc-framework
@@ -94,7 +94,7 @@ jobs:
       - name: Package
         # ucc-gen already stamped the version and its own build number; this
         # checks the bundled certifi, writes the tarball and verifies it.
-        uses: livehybrid/deploy-splunk-app-action/app-package@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/app-package@v1
         with:
           app-dir: stage/TA-uk-open-data
           version-with-hash: ${{ steps.version.outputs.VERSION_WITH_HASH }}
@@ -129,7 +129,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Free runner disk
-        uses: livehybrid/deploy-splunk-app-action/splunk-docker/free-disk@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/free-disk@v1
 
       - name: Setup Python
         uses: actions/setup-python@v7
@@ -150,7 +150,7 @@ jobs:
       - name: Start Splunk (wait for health)
         # The container's splunk user (another uid) writes local/inputs.conf and
         # checkpoints into the bind mount, hence 777 on this throwaway copy.
-        uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/start@v1
         with:
           version: ${{ matrix.splunk }}
           app-dir: stage/TA-uk-open-data
@@ -170,26 +170,26 @@ jobs:
         run: pytest tests/ -v -ra
 
       - name: Inputs ran on the expected Python
-        uses: livehybrid/deploy-splunk-app-action/splunk-docker/expected-python@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/expected-python@v1
         with:
           container: ta_uk_open_data_splunk
           app: TA-uk-open-data
 
       - name: Splunk logs on failure
         if: failure()
-        uses: livehybrid/deploy-splunk-app-action/splunk-docker/logs@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/logs@v1
         with:
           services: splunk mocknhs
           container: ta_uk_open_data_splunk
 
       - name: Tear down
         if: always()
-        uses: livehybrid/deploy-splunk-app-action/splunk-docker/teardown@shared-ci-components
+        uses: livehybrid/deploy-splunk-app-action/splunk-docker/teardown@v1
 
   appinspect:
     name: quality-appinspect
     needs: package
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@shared-ci-components
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-cli.yml@v1
     with:
       tags: "cloud,future,private_victoria"
     secrets:
@@ -199,7 +199,7 @@ jobs:
     name: quality-appinspect-api
     needs:
       - appinspect
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-api.yml@shared-ci-components
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/appinspect-api.yml@v1
     secrets:
       splunkbase_username: ${{ secrets.SPLUNKBASE_USERNAME }}
       splunkbase_password: ${{ secrets.SPLUNKBASE_PASSWORD }}
@@ -210,7 +210,7 @@ jobs:
     needs:
       - appinspect
       - integration-test
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish.yml@shared-ci-components
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish.yml@v1
 
   publish-splunkbase:
     # Tag runs only: needs the GitHub release (every CLI gate + integration
@@ -222,7 +222,7 @@ jobs:
       - quality-appinspect-api
     permissions:
       contents: read
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish-splunkbase.yml@shared-ci-components
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish-splunkbase.yml@v1
     with:
       app_id: "8812"
     secrets:

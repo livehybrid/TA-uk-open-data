@@ -19,7 +19,7 @@ jobs:
   publish:
     permissions:
       contents: read
-    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish-splunkbase.yml@shared-ci-components
+    uses: livehybrid/deploy-splunk-app-action/.github/workflows/publish-splunkbase.yml@v1
     with:
       app_id: "8812"
       release_tag: ${{ inputs.tag }}
