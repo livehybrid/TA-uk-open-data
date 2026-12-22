@@ -5,7 +5,7 @@ Network-free unit tests for the modular input scripts (no Splunk, no docker).
   'index' with "Endpoint argument 'index' is an internal argument").
 * stream_events must still write events to the index in the input item.
 
-Needs the splunk-sdk (splunklib) on the path; package/lib is added if present.
+Needs the splunk-sdk (splunklib): the built app's lib/ (stage/ in CI, output/ after a\nlocal ucc-gen build) is put on the path when present.
 """
 from __future__ import annotations
 
@@ -16,8 +16,17 @@ import xml.etree.ElementTree as ET
 
 import pytest
 
-BIN = os.path.join(os.path.dirname(__file__), "..", "package", "bin")
-sys.path.insert(0, os.path.abspath(BIN))
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+BIN = os.path.join(ROOT, "package", "bin")
+sys.path.insert(0, BIN)
+# splunklib, solnlib and requests are vendored by ucc-gen into the built app's
+# lib/, not into package/lib (which holds only requirements.txt). CI builds the
+# app into stage/ before pytest runs; a local `ucc-gen build` writes output/.
+for _lib in (os.path.join(ROOT, "stage", "TA-uk-open-data", "lib"),
+             os.path.join(ROOT, "output", "TA-uk-open-data", "lib")):
+    if os.path.isdir(_lib):
+        sys.path.insert(1, _lib)
+        break
 
 RESERVED = {"index", "host", "source", "sourcetype", "interval", "disabled"}
 SCRIPTS = {
