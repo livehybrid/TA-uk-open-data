@@ -140,7 +140,8 @@ def _version(app_dir):
 
 
 def _wait_ready(splunk, timeout=600):
-    """Three management API answers in a row, then the KV store ready."""
+    """Three management API answers in a row. (The KV store is not waited for: this add-on
+    keeps its checkpoints in files, and Splunk 10.4's KV store does not start on the runner.)"""
     deadline, good = time.time() + timeout, 0
     while time.time() < deadline and good < 3:
         try:
@@ -150,12 +151,6 @@ def _wait_ready(splunk, timeout=600):
             good = 0
         time.sleep(5)
     assert good >= 3, "Splunk did not come back after the restart"
-    while time.time() < deadline:
-        st, body = splunk.request("GET", "/services/kvstore/status", params={"output_mode": "json"})
-        if st == 200 and json.loads(body)["entry"][0]["content"]["current"]["status"] == "ready":
-            return
-        time.sleep(5)
-    raise AssertionError("KV store not ready after the restart")
 
 
 def install(splunk, app_dir):
