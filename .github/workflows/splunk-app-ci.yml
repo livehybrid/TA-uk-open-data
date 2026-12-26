@@ -127,18 +127,34 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v7
         with:
-          # Same interpreter as the package job, so the test build vendors the same libraries.
           python-version: "3.13"
 
-      - name: Install UCC framework + pytest
-        run: pip install --upgrade splunk-add-on-ucc-framework pytest
+      - name: Install pytest
+        run: pip install -r tests/requirements.txt
 
-      - name: Build add-on into stage/
+      - name: Download package
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Unpack the shipped tarball into stage/
+        # The tests install the artefact the release ships (dist/*.tar.gz from the
+        # package job), not a second ucc-gen build made here. Test seams are written
+        # into local/ by the tests, over REST.
+        id: unpack
         shell: bash
         run: |
-          ucc-gen build --source package --ta-version 1.0.2
-          rm -r -f stage && mkdir -p stage
-          cp -r output/TA-uk-open-data stage/TA-uk-open-data
+          set -euo pipefail
+          tarballs=(dist/TA-uk-open-data-*.tar.gz)
+          [ "${#tarballs[@]}" = 1 ] || { echo "::error::expected one dist tarball, found ${#tarballs[@]}"; exit 1; }
+          rm -r -f stage && mkdir -p stage/TA-uk-open-data
+          tar -xzf "${tarballs[0]}" -C stage/TA-uk-open-data --strip-components=1
+          # The version the package declares, read from the tarball itself.
+          v=$(tar -xzOf "${tarballs[0]}" TA-uk-open-data/default/app.conf | sed -n 's/^version *= *//p' | head -n 1)
+          [ -n "$v" ] || { echo "::error::no version in the tarball's app.conf"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "::notice::Testing ${tarballs[0]} (app.conf version $v)"
 
       - name: Start Splunk (wait for health)
         # The container's splunk user (another uid) writes local/inputs.conf and
@@ -156,6 +172,9 @@ jobs:
           SPLUNK_USER: admin
           SPLUNK_PASSWORD: Changeme1!
           SPLUNK_CONTAINER: ta_uk_open_data_splunk
+          # The version the shipped tarball declares; test_installed_version.py
+          # checks the running app reports the same string.
+          EXPECT_APP_VERSION: ${{ steps.unpack.outputs.version }}
           # www.england.nhs.uk returns an empty response to GitHub-hosted
           # runners, so the NHS inputs read a snapshot from the mocknhs service.
           NHS_REPLAY_SPLUNK_URL: http://mocknhs:8080
