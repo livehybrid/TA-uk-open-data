@@ -271,7 +271,8 @@ def upgrade(splunk):
         out["release_checkpoints"] = checkpoint_files()
         out["release_conf"] = input_conf(splunk)
         out["release_logging"] = splunk.get_json(LOGGING)["entry"][0]["content"].get("loglevel")
-        out["replay_before"] = len(replay_requests())
+        out["release_replay"] = replay_requests()
+        out["replay_before"] = len(out["release_replay"])
 
         # 3: this build over it. The inputs run again when splunkd starts.
         out["installed_new"] = install(splunk, NEW_BUILD)
@@ -324,6 +325,10 @@ def test_the_release_collected_and_checkpointed(upgrade):
     files = upgrade["release_checkpoints"]
     assert any(f.startswith("nhs_ae/") for f in files) and any(f.startswith("nhs_ambulance/") for f in files), sorted(files)
     assert upgrade["release_logging"] == LOGLEVEL, "the release did not save the Logging tab"
+    # Positive control for the replay's request log, which the no-re-index tests rely on:
+    # it did show the release fetching the month CSVs.
+    assert [p for p in upgrade["release_replay"] if p.endswith(".csv") and "AmbSYS" not in p], (
+        "the replay's log shows no month CSV fetched by the release: the log reader is blind" + _diag(upgrade))
 
 
 def test_new_code_ran_its_inputs_after_the_upgrade(upgrade):
