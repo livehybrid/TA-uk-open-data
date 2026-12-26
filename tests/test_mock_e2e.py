@@ -338,6 +338,11 @@ def test_regional_indexes_every_finished_period_once_for_the_chosen_regions(two_
     "again. Two runs inside one half hour index it twice. Fixed when the period is skipped until it "
     "has finished, or the checkpoint follows it; then remove this mark."))
 def test_national_and_generation_no_event_indexed_twice(two_runs):
+    first = ok_requests(two_runs["profile"], "intensity")[0]
+    if all(p["finished"] for p in first["served"]):
+        # A run in the first minute of a half hour asks up to the minute the period starts, which the
+        # API leaves out, so nothing is in progress. Not the case this test is about.
+        pytest.skip("the first run started in the first minute of a half hour: no period was in progress")
     raw = Counter(json.dumps(e, sort_keys=True) for e in two_runs["national"] + two_runs["generation"])
     repeated = {k: v for k, v in raw.items() if v > 1}
     assert not repeated, f"{len(repeated)} national or generation events were indexed more than once"
