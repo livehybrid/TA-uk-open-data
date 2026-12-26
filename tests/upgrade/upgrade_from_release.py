@@ -283,7 +283,9 @@ def upgrade(splunk):
         out["new_events"] = {k: events(splunk, k) for k in NAMES}
         out["new_checkpoints"] = checkpoint_files()
         out["new_conf"] = input_conf(splunk)
-        out["new_logging_handler"] = splunk.get_json(LOGGING)["entry"][0]["content"].get("loglevel")
+        st, body = splunk.request("GET", LOGGING, params={"output_mode": "json"})
+        out["new_logging_handler"] = (json.loads(body)["entry"][0]["content"].get("loglevel") if st == 200
+                                      else f"HTTP {st}: {body[:200]}")
         out["new_logging_conf"] = splunk.get_json(LOGGING_CONF)["entry"][0]["content"].get("loglevel")
         st, body = splunk.request("GET", f"{NS}/TA_uk_open_data_settings", params={"output_mode": "json"})
         out["settings_list"] = (st, [e["name"] for e in json.loads(body).get("entry", [])] if st == 200 else body[:200])
