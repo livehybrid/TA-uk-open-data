@@ -179,6 +179,9 @@ jobs:
           # runners, so the NHS inputs read a snapshot from the mocknhs service.
           NHS_REPLAY_SPLUNK_URL: http://mocknhs:8080
           NHS_REPLAY_TEST_URL: http://127.0.0.1:8081
+          # Mock Carbon Intensity API: as the runner reaches it, and as splunkd does.
+          MOCK_URL: http://127.0.0.1:8082
+          MOCK_URL_IN_SPLUNK: http://mock:8080
         run: pytest tests/ -v -ra
 
       - name: Inputs ran on the expected Python
@@ -191,7 +194,7 @@ jobs:
         if: failure()
         uses: livehybrid/deploy-splunk-app-action/splunk-docker/logs@v1
         with:
-          services: splunk mocknhs
+          services: splunk mocknhs mock
           container: ta_uk_open_data_splunk
 
       - name: Tear down

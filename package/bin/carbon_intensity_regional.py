@@ -7,7 +7,7 @@ import time
 
 from splunklib.modularinput import Argument, Event, EventWriter, Scheme, Script
 
-from carbon_intensity import API, _epoch, _get, _iso
+from carbon_intensity import _epoch, _get, _iso, api_base
 
 ST_REGIONAL = "carbonintensity:regional"
 # The regional endpoint refuses a range longer than 14 days.
@@ -120,7 +120,7 @@ class CarbonIntensityRegional(Script):
             frm, to = _iso(start), _iso(now)
             emitted, newest = 0, checkpoint
             try:
-                payload = _get("%s/regional/intensity/%s/%s" % (API, frm, to))
+                payload = _get("%s/regional/intensity/%s/%s" % (api_base(), frm, to))
                 for fe, body in region_events(payload, checkpoint, now, regions):
                     ev = Event()
                     ev.stanza = name
