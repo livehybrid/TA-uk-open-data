@@ -523,9 +523,14 @@ def test_national_upgrade_reads_the_release_checkpoint_as_it_is(upgrade):
     cp = _release_cp(upgrade)
     first = upgrade["ci_first"]["log"]
     assert first, "this build never reached the mock" + _diag(upgrade)
+    raw = _release_ci(upgrade)["checkpoint"]
+    # A two-key release checkpoint resumes /generation from its own key, which can be a
+    # half hour ahead of last_actual_from; the old one-key format resumes both from cp.
+    start = {"intensity": cp, "generation": int(raw.get("last_generation_from", cp))}
     for kind in ("intensity", "generation"):
         req = _ok(first, kind)[0]
-        assert req["from"] == iso(cp), f"first /{kind} request asked from {req['from']}, the release's checkpoint is {iso(cp)}"
+        assert req["from"] == iso(start[kind]), (
+            f"first /{kind} request asked from {req['from']}, the release's checkpoint for it is {iso(start[kind])}")
 
 
 def test_national_upgrade_leaves_no_gap(upgrade):
