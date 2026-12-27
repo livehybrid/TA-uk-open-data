@@ -15,6 +15,7 @@ API = "https://api.carbonintensity.org.uk"
 ENDPOINTS_CONF = "ta_uk_open_data_endpoints"
 ST_NATIONAL = "carbonintensity:national"
 ST_GENERATION = "carbonintensity:generation"
+MAX_WAIT_FOR_ACTUAL = 6 * 3600  # a finished period still without an actual after this is skipped
 
 
 def _iso(epoch):
@@ -88,16 +89,24 @@ class CarbonIntensity(Script):
         return os.path.join(d, "carbon_%s.json" % safe)
 
     def _load_cp(self, path):
+        """Return (national, generation) checkpoints, as epochs of the last period written.
+
+        Releases up to 1.2.0 stored only ``last_actual_from`` and used it for both
+        requests, so a file without ``last_generation_from`` is read as is: the
+        generation checkpoint starts at the same value.
+        """
         try:
             with open(path) as f:
-                return json.load(f).get("last_actual_from", 0)
+                data = json.load(f)
+            national = int(data.get("last_actual_from", 0))
+            return national, int(data.get("last_generation_from", national))
         except Exception:
-            return 0
+            return 0, 0
 
-    def _save_cp(self, path, last_actual_from):
+    def _save_cp(self, path, national, generation):
         try:
             with open(path, "w") as f:
-                json.dump({"last_actual_from": last_actual_from}, f)
+                json.dump({"last_actual_from": national, "last_generation_from": generation}, f)
         except Exception:
             pass
 
@@ -110,20 +119,30 @@ class CarbonIntensity(Script):
                 index, lookback = "carbonintensity", 2
 
             cp_path = self._checkpoint_path(inputs, name)
-            checkpoint = self._load_cp(cp_path)
+            national_cp, generation_cp = self._load_cp(cp_path)
             now = int(time.time())
-            start = max(checkpoint, now - lookback * 86400)
-            frm, to = _iso(start), _iso(now)
-
+            earliest = now - lookback * 86400
+            to = _iso(now)
             emitted = 0
-            new_last_actual = checkpoint
+            frm = _iso(max(national_cp, earliest))
+
+            # National first, then generation, each with its own checkpoint saved as soon as its
+            # events are written: a failure of the second request must not make the first repeat.
+            # Only finished periods are indexed (national: those with an actual), so no period is
+            # written before it is complete and none is written twice.
             try:
                 ni = _get("%s/intensity/%s/%s" % (api_base(), frm, to))
+                new_national = national_cp
                 for d in ni.get("data", []):
                     fe = _epoch(d["from"])
-                    if fe <= checkpoint:
+                    if fe <= national_cp:
                         continue
                     it = d.get("intensity", {}) or {}
+                    if it.get("actual") is None:
+                        # Wait for the actual, unless the period ended so long ago it is not coming.
+                        if _epoch(d["to"]) < now - MAX_WAIT_FOR_ACTUAL:
+                            continue
+                        break
                     ev = Event()
                     ev.stanza = name
                     ev.sourceType = ST_NATIONAL
@@ -134,13 +153,20 @@ class CarbonIntensity(Script):
                                           "carbon_index": it.get("index")})
                     ew.write_event(ev)
                     emitted += 1
-                    if it.get("actual") is not None and fe > new_last_actual:
-                        new_last_actual = fe
+                    new_national = max(new_national, fe)
+                if new_national > national_cp:
+                    self._save_cp(cp_path, new_national, generation_cp)
+                    national_cp = new_national
+            except Exception as exc:
+                ew.log(EventWriter.ERROR, "carbon_intensity[%s] fetch/index failed: %s" % (name, exc))
+                continue
 
-                ge = _get("%s/generation/%s/%s" % (api_base(), frm, to))
+            try:
+                ge = _get("%s/generation/%s/%s" % (api_base(), _iso(max(generation_cp, earliest)), to))
+                new_generation = generation_cp
                 for d in ge.get("data", []):
                     fe = _epoch(d["from"])
-                    if fe <= checkpoint:
+                    if fe <= generation_cp or _epoch(d.get("to") or _iso(fe + 1800)) > now:
                         continue
                     for g in (d.get("generationmix") or []):
                         ev = Event()
@@ -151,12 +177,13 @@ class CarbonIntensity(Script):
                         ev.data = json.dumps({"from": d["from"], "fuel": g.get("fuel"), "perc": g.get("perc")})
                         ew.write_event(ev)
                         emitted += 1
+                    new_generation = max(new_generation, fe)
+                if new_generation > generation_cp:
+                    self._save_cp(cp_path, national_cp, new_generation)
             except Exception as exc:
                 ew.log(EventWriter.ERROR, "carbon_intensity[%s] fetch/index failed: %s" % (name, exc))
                 continue
 
-            if new_last_actual > checkpoint:
-                self._save_cp(cp_path, new_last_actual)
             ew.log(EventWriter.INFO, "carbon_intensity[%s] emitted %d events (index=%s, window %s..%s)" % (name, emitted, index, frm, to))
 
 

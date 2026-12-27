@@ -13,6 +13,15 @@ on its own, last, because it swaps the add-on under Splunk and restarts it twice
      the checkpoint files the way the release does and indexes the events.
   3. Install this build the same way and restart. The inputs run again at start-up.
 
+  4. The national carbon_intensity input is the one the release cannot be pointed at a mock
+     for (v1.2.0 has no base_url seam), so the release runs it against the real API and
+     writes its checkpoint (`last_actual_from`). Before the swap an override pointing at the
+     mock (/__mock/requests, periods a pure function of the clock) is written into the
+     endpoints conf, which the release ignores. This build then reads the release's
+     checkpoint from the mock's side: what it asked for, and what it indexed, are checked
+     against the index and the mock's request log, never the add-on's own log. The input is
+     then run a second time to show nothing repeats after the upgrade run.
+
 The new code must then use what the release left: the Logging tab's value and the three
 inputs (same names, same fields), and it must not index anything again. The oracles are
 outside the add-on: the raw `configs/conf-*` endpoints, the checkpoint files read from
@@ -23,7 +32,8 @@ Environment: UPGRADE_FROM (a release tarball) or GITHUB_REPOSITORY and GITHUB_TO
 latest release's tarball is downloaded); NEW_BUILD (an unpacked copy of the app to install,
 separate from the directory bind-mounted into the container, which this test overwrites);
 NHS_REPLAY_SPLUNK_URL (the replay as splunkd reaches it, default http://mocknhs:8080);
-MOCKNHS_CONTAINER (default ta_uk_open_data_mocknhs).
+MOCKNHS_CONTAINER (default ta_uk_open_data_mocknhs); MOCK_URL and MOCK_URL_IN_SPLUNK (the mock
+Carbon Intensity API as the runner and as splunkd reach it).
 """
 from __future__ import annotations
 
@@ -35,6 +45,9 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+import uuid
+from calendar import timegm
+from collections import Counter
 
 import pytest
 
@@ -51,19 +64,25 @@ CHECKPOINTS = "/opt/splunk/var/lib/splunk/modinputs"
 MOCKNHS = os.environ.get("MOCKNHS_CONTAINER", "ta_uk_open_data_mocknhs")
 REPLAY_IN_SPLUNK = os.environ.get("NHS_REPLAY_SPLUNK_URL", "http://mocknhs:8080").rstrip("/")
 NEW_BUILD = os.path.abspath(os.environ.get("NEW_BUILD", "new-build/" + APP))
+MOCK = os.environ.get("MOCK_URL", "http://127.0.0.1:8082").rstrip("/")
+MOCK_IN_SPLUNK = os.environ.get("MOCK_URL_IN_SPLUNK", "http://mock:8080").rstrip("/")
 INDEX = "main"
 LOGLEVEL = "DEBUG"  # not the default (INFO), so a lost setting shows
 
-AE, AMB, REG = "up_ae", "up_amb", "up_reg"
+AE, AMB, REG, CI = "up_ae", "up_amb", "up_reg", "up_ci"
 INPUTS = {
     "nhs_ae": {"name": AE, "index": INDEX, "interval": "3600", "financial_years": "2026-27"},
     "nhs_ambulance": {"name": AMB, "index": INDEX, "interval": "3600", "since": "2025-01"},
     "carbon_intensity_regional": {"name": REG, "index": INDEX, "interval": "3600", "lookback_days": "1",
                                   "regions": "13"},
+    "carbon_intensity": {"name": CI, "index": INDEX, "interval": "3600", "lookback_days": "1"},
 }
 SOURCETYPES = {"nhs_ae": "nhs:ae:monthly", "nhs_ambulance": "nhs:ambulance:monthly",
-               "carbon_intensity_regional": "carbonintensity:regional"}
-NAMES = {"nhs_ae": AE, "nhs_ambulance": AMB, "carbon_intensity_regional": REG}
+               "carbon_intensity_regional": "carbonintensity:regional",
+               "carbon_intensity": "carbonintensity:national"}
+NAMES = {"nhs_ae": AE, "nhs_ambulance": AMB, "carbon_intensity_regional": REG, "carbon_intensity": CI}
+PERIOD = 1800
+CI_PROFILE = "normal-up" + uuid.uuid4().hex[:8]
 
 
 def _docker(*args, user="root", timeout=600):
@@ -193,7 +212,7 @@ def replay_requests():
 
 def checkpoint_files():
     """{path: content} of the checkpoint files of this test's three inputs."""
-    rc, out = _docker("sh", "-c", f"cd {CHECKPOINTS} 2>/dev/null && find nhs_ae nhs_ambulance carbon_intensity_regional "
+    rc, out = _docker("sh", "-c", f"cd {CHECKPOINTS} 2>/dev/null && find nhs_ae nhs_ambulance carbon_intensity_regional carbon_intensity "
                                   f"-type f 2>/dev/null | sort")
     files = [f for f in out.split() if any(n in f for n in NAMES.values())]
     return {f: _docker("cat", f"{CHECKPOINTS}/{f}")[1] for f in files}
@@ -204,6 +223,41 @@ def events(splunk, kind):
         f'search index={INDEX} source="{kind}://{NAMES[kind]}" sourcetype="{SOURCETYPES[kind]}" | table _raw',
         earliest="-15y", latest="+1d", count=0)
     return [r["_raw"] for r in rows]
+
+
+def iso(epoch):
+    return time.strftime("%Y-%m-%dT%H:%MZ", time.gmtime(epoch))
+
+
+def epoch(text):
+    return timegm(time.strptime(text, "%Y-%m-%dT%H:%MZ"))
+
+
+def mock_log():
+    """Every request the mock Carbon Intensity API served to this test's profile, in order."""
+    with urllib.request.urlopen(MOCK + "/__mock/requests", timeout=30) as r:
+        rows = json.loads(r.read().decode())["data"]
+    return sorted((x for x in rows if x.get("profile") == CI_PROFILE), key=lambda x: x["n"])
+
+
+def ci_events(splunk, sourcetype):
+    rows = splunk.search(
+        f'search index={INDEX} source="carbon_intensity://{CI}" sourcetype="{sourcetype}" | table _raw',
+        earliest="-15y", latest="+1d", count=0)
+    return [json.loads(r["_raw"]) for r in rows]
+
+
+def ci_state(splunk):
+    """The national input as the index, the checkpoint file and the mock see it right now."""
+    cps = [json.loads(c) for f, c in checkpoint_files().items() if f.startswith("carbon_intensity/")]
+    return {"national": ci_events(splunk, "carbonintensity:national"),
+            "generation": ci_events(splunk, "carbonintensity:generation"),
+            "checkpoint": cps[0] if len(cps) == 1 else cps,
+            "log": mock_log()}
+
+
+def _ok(log, kind):
+    return [r for r in log if r["kind"] == kind and r["status"] == 200]
 
 
 def input_conf(splunk):
@@ -268,6 +322,13 @@ def upgrade(splunk):
         out["release_logging"] = splunk.get_json(LOGGING)["entry"][0]["content"].get("loglevel")
         out["release_replay"] = replay_requests()
         out["replay_before"] = len(out["release_replay"])
+        out["ci_release"] = ci_state(splunk)
+        out["ci_release_at"] = time.time()
+        # Only now point the carbon inputs at the mock: the release ignores this override (it has
+        # no base_url seam), this build reads it, so its first run is a run against the mock.
+        base = {"base_url": f"{MOCK_IN_SPLUNK}/p/{CI_PROFILE}"}
+        st, body = splunk.request("POST", ENDPOINTS, data={"name": "carbonintensity", **base})
+        assert st in (200, 201), f"write the carbonintensity override -> {st}: {body[:300]}"
 
         # 3: this build over it. The inputs run again when splunkd starts.
         out["installed_new"] = install(splunk, NEW_BUILD)
@@ -280,7 +341,6 @@ def upgrade(splunk):
         _settle(splunk)
         out["replay_after"] = replay_requests()[out["replay_before"]:]
         out["new_ran"] = new_ran()
-        out["new_events"] = {k: events(splunk, k) for k in NAMES}
         out["new_checkpoints"] = checkpoint_files()
         out["new_conf"] = input_conf(splunk)
         st, body = splunk.request("GET", LOGGING, params={"output_mode": "json"})
@@ -291,12 +351,24 @@ def upgrade(splunk):
         out["settings_list"] = (st, [e["name"] for e in json.loads(body).get("entry", [])] if st == 200 else body[:200])
         out["new_inputs_via_handlers"] = {
             kind: splunk.get_json(f"{INPUTS_NS}/{kind}/{NAMES[kind]}")["entry"][0]["content"] for kind in NAMES}
+        # The national input: wait for this build's first run against the mock, then run it again.
+        _wait(lambda: _ok(mock_log(), "intensity") and _ok(mock_log(), "generation"), 300)
+        _settle(splunk)
+        out["ci_first"] = ci_state(splunk)
+        splunk.request("POST", f"{INPUTS_NS}/carbon_intensity/{CI}/disable")
+        time.sleep(5)
+        splunk.request("POST", f"{INPUTS_NS}/carbon_intensity/{CI}/enable")
+        _wait(lambda: len(_ok(mock_log(), "intensity")) >= 2 and len(_ok(mock_log(), "generation")) >= 2, 200)
+        _settle(splunk)
+        out["ci_second"] = ci_state(splunk)
+        out["new_events"] = {k: events(splunk, k) for k in NAMES}
         yield out
     finally:
         for kind, name in NAMES.items():
             splunk.request("POST", f"{INPUTS_NS}/{kind}/{name}/disable")
             splunk.request("DELETE", f"{INPUTS_NS}/{kind}/{name}")
         splunk.request("DELETE", f"{ENDPOINTS}/nhs")
+        splunk.request("DELETE", f"{ENDPOINTS}/carbonintensity")
         if _version(NEW_BUILD) != (out.get("installed_new") or ""):
             install(splunk, NEW_BUILD)  # never leave the release installed
 
@@ -354,8 +426,8 @@ def test_inputs_kept_their_names_and_fields(upgrade):
 def test_checkpoint_files_survived_unchanged(upgrade):
     # Same files, same content: the new code found the release's checkpoints and had nothing to add.
     for path, content in upgrade["release_checkpoints"].items():
-        if path.startswith("carbon_intensity_regional/"):
-            continue  # moves forward with the clock, see the regional test
+        if path.startswith(("carbon_intensity_regional/", "carbon_intensity/")):
+            continue  # move forward with the clock, see the regional and national tests
         assert path in upgrade["new_checkpoints"], f"{path} is gone after the upgrade" + _diag(upgrade)
         assert upgrade["new_checkpoints"][path] == content, f"{path} changed:\n{content}\n->\n{upgrade['new_checkpoints'][path]}"
     extra = sorted(set(upgrade["new_checkpoints"]) - set(upgrade["release_checkpoints"]))
@@ -391,3 +463,112 @@ def test_regional_carbon_intensity_resumes_without_duplicates(upgrade):
     last_before = max(json.loads(upgrade["release_checkpoints"][f])["last_from"] for f in old)
     last_after = max(json.loads(upgrade["new_checkpoints"][f])["last_from"] for f in old)
     assert last_after >= last_before, f"the checkpoint went back from {last_before} to {last_after}"
+
+
+# ---------------------------------------------------------------- national carbon_intensity
+#
+# What the upgrade does to an existing install's national input (the released code and its
+# checkpoint came first, against the real API; this build then ran against the mock). The
+# oracles are the index and the mock's request log. "Finished" and "actual" come from what the
+# mock handed out, not from anything the add-on reports.
+
+def _release_ci(u):
+    rel = u["ci_release"]
+    if not rel["national"]:
+        pytest.skip("the release's national input indexed nothing (the real API did not answer from this runner)")
+    return rel
+
+
+def _release_cp(u):
+    """The release's checkpoint: the newest national period that has an actual."""
+    cp = _release_ci(u)["checkpoint"]
+    assert isinstance(cp, dict) and "last_actual_from" in cp, f"the release left no usable carbon checkpoint: {cp!r}"
+    return int(cp["last_actual_from"])
+
+
+def test_the_release_national_checkpoint_is_what_the_old_format_says(upgrade):
+    # Precondition, and a positive control: the old checkpoint is one number, the start of the
+    # newest period the release indexed with an actual, so the tests below start from it.
+    cp = _release_ci(upgrade)["checkpoint"]
+    assert set(cp) == {"last_actual_from"}, f"unexpected release checkpoint keys: {cp!r}"
+    with_actual = [epoch(e["from"]) for e in _release_ci(upgrade)["national"] if e["actual"] is not None]
+    assert with_actual and cp["last_actual_from"] == max(with_actual), (cp, max(with_actual or [0]))
+    assert upgrade["ci_release"]["log"] == [], "the release reached the mock: the override was not meant for it"
+
+
+def test_national_upgrade_reads_the_release_checkpoint_as_it_is(upgrade):
+    # Not migrated by a rewrite, not re-read from an earlier point, not skipped ahead:
+    # the first request to the mock starts at the release's checkpoint, for both endpoints.
+    cp = _release_cp(upgrade)
+    first = upgrade["ci_first"]["log"]
+    assert first, "this build never reached the mock" + _diag(upgrade)
+    for kind in ("intensity", "generation"):
+        req = _ok(first, kind)[0]
+        assert req["from"] == iso(cp), f"first /{kind} request asked from {req['from']}, the release's checkpoint is {iso(cp)}"
+
+
+def test_national_upgrade_leaves_no_gap(upgrade):
+    cp = _release_cp(upgrade)
+    first = upgrade["ci_first"]
+    finished = {p["from"]: p for r in _ok(first["log"], "intensity") for p in r["served"]
+                if p["finished"] and epoch(p["from"]) > cp}
+    assert finished, "no finished period after the release's checkpoint was served: nothing to compare"
+    # Every period between the release's last run and now is indexed with its actual. (The release
+    # never wrote an actual after its own checkpoint, so these events are this build's.)
+    with_actual = {e["from"]: e for e in first["national"] if e["actual"] is not None}
+    assert set(finished) <= set(with_actual), f"missing national periods: {sorted(set(finished) - set(with_actual))[:5]}"
+    for frm, p in finished.items():
+        assert with_actual[frm]["actual"] == p["actual"], (frm, with_actual[frm], p)
+    # The generation mix of each of them is there, every fuel.
+    fuels = Counter(e["from"] for e in first["generation"])
+    gen_finished = {p["from"] for r in _ok(first["log"], "generation") for p in r["served"]
+                    if p["finished"] and epoch(p["from"]) > cp}
+    assert gen_finished, "no finished generation period served"
+    short = {f: fuels.get(f, 0) for f in gen_finished if fuels.get(f, 0) < 9}
+    assert not short, f"generation periods missing fuels (count of events): {dict(sorted(short.items())[:5])}"
+
+
+def test_national_upgrade_indexes_no_period_twice_except_what_the_release_already_wrote(upgrade):
+    # What an upgrade does to the periods after the release's checkpoint: the release had already
+    # written the one in progress at its last run (national without an actual, and its generation
+    # mix); the checkpoint did not cover them, so this build writes them once more, with their
+    # actual. Nothing else repeats: nothing at or before the checkpoint, no national period with an
+    # actual twice, no generation period more than twice, and nothing the release did not write.
+    cp = _release_cp(upgrade)
+    rel = upgrade["ci_release"]
+    rel_nat = {e["from"] for e in rel["national"]}
+    rel_gen = {e["from"] for e in rel["generation"]}
+    for label, state in (("after the first run", upgrade["ci_first"]), ("after the second run", upgrade["ci_second"])):
+        actual = Counter(e["from"] for e in state["national"] if e["actual"] is not None)
+        assert {k: v for k, v in actual.items() if v != 1} == {}, f"national periods with an actual indexed twice {label}"
+        every = Counter(e["from"] for e in state["national"])
+        again = {k for k, v in every.items() if v > 1}
+        assert again <= {k for k in rel_nat if epoch(k) > cp}, f"national periods repeated {label} that the release did not write after its checkpoint: {sorted(again)[:5]}"
+        assert max(every.values()) <= 2
+        gen = Counter((e["from"], e["fuel"]) for e in state["generation"])
+        again = {k[0] for k, v in gen.items() if v > 1}
+        assert again <= {k for k in rel_gen if epoch(k) > cp}, f"generation periods repeated {label}: {sorted(again)[:5]}"
+        assert max(gen.values()) <= 2, f"a generation event indexed more than twice {label}"
+    # The release's own events are all still there (nothing deleted or replaced).
+    assert len(upgrade["ci_first"]["national"]) >= len(rel["national"])
+
+
+def test_national_second_run_after_the_upgrade_writes_nothing_twice_and_moves_the_checkpoint(upgrade):
+    cp = _release_cp(upgrade)
+    first, second = upgrade["ci_first"], upgrade["ci_second"]
+    # The checkpoint after the upgrade run: the new format, the old key kept with the same meaning.
+    newest = max(epoch(p["from"]) for r in _ok(first["log"], "intensity") for p in r["served"] if p["finished"])
+    newest_gen = max(epoch(p["from"]) for r in _ok(first["log"], "generation") for p in r["served"] if p["finished"])
+    got = first["checkpoint"]
+    assert isinstance(got, dict) and got.get("last_actual_from") == newest, (got, iso(newest))
+    assert got.get("last_generation_from") == newest_gen, (got, iso(newest_gen))
+    assert newest > cp, "the upgrade run did not move the release's checkpoint forward"
+    # The second run asks from where the first one stopped, not from the release's checkpoint.
+    req = _ok(second["log"], "intensity")[1]
+    assert epoch(req["from"]) >= newest, f"second run asked from {req['from']}, after the upgrade run stopped at {iso(newest)}"
+    assert epoch(_ok(second["log"], "generation")[1]["from"]) >= newest_gen
+    # Whatever it indexed (a period that finished in between), none of it repeats the first run.
+    for kind in ("national", "generation"):
+        a = Counter(json.dumps(e, sort_keys=True) for e in first[kind])
+        b = Counter(json.dumps(e, sort_keys=True) for e in second[kind])
+        assert not any(b[k] > a[k] and a[k] > 0 for k in b), f"the second run repeated {kind} events of the first"

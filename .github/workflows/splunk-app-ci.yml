@@ -205,6 +205,8 @@ jobs:
           MOCKNHS_CONTAINER: ta_uk_open_data_mocknhs
           NHS_REPLAY_SPLUNK_URL: http://mocknhs:8080
           NEW_BUILD: new-build/TA-uk-open-data
+          MOCK_URL: http://127.0.0.1:8082
+          MOCK_URL_IN_SPLUNK: http://mock:8080
         shell: bash
         run: |
           set -euo pipefail
