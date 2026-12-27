@@ -1,4 +1,14 @@
-splunktaucclib>=6.6.0
-solnlib>=5.5.0
-requests>=2.34.2  # built and run on Python 3.13 (Splunk 10.4+)
+#
+# Runtime libraries vendored into package/lib/ by ucc-gen. Every supported Splunk (10.4+)
+# runs the add-on on Python 3.13 (python.required) and CI builds on 3.13.
+#
+# Each runtime library is capped below its next major, so a new major arrives as a
+# Dependabot pull request that runs the full Splunk matrix, instead of being vendored
+# unseen by the next build (solnlib 9.0.0 reached main on 22 Dec 2026 that way).
+# Raise a cap in the same pull request that adopts the new major.
+#
+splunktaucclib>=6.6.0,<9
+solnlib>=9.0.0,<10
+splunk-sdk>=3.0.2,<4
+requests>=2.34.2,<3
 certifi>=2026.11.20  # drops emSign ECC Root CA - G3 (eMudhra intermediate CA key compromise, Oct 2026); lib/ keeps whatever bundle it was built with
