@@ -57,5 +57,5 @@ Run on a standalone instance, heavy forwarder, or indexer (single-instance mode 
   `index=_internal source=*ta_uk_open_data_carbon_intensity.log*` / `*ta_uk_open_data_nhs_ae.log*`.
 - **Outbound HTTPS blocked:** the inputs need egress to `api.carbonintensity.org.uk` and `www.england.nhs.uk`; allow these through any proxy/firewall.
 - **NHS month missing:** NHS A&E publishes ~6 weeks in arrears; add the relevant year to `financial_years`. Already-loaded months are skipped via checkpoint.
-- **Carbon "actual" is null on recent rows:** expected — the latest half-hour is forecast-only and re-emitted with its actual once the period settles.
+- **The latest national half hour is 30 to 60 minutes behind the clock:** expected. Each period is indexed once, when its actual is published. Data from earlier versions can also hold forecast-only rows with a null actual.
 - **Duplicate events after manual back-fill:** the input checkpoints by period; avoid mixing it with separate one-off loads into the same index/period.
