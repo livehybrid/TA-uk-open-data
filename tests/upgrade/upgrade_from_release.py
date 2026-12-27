@@ -52,6 +52,8 @@ from collections import Counter
 
 import pytest
 
+import release_skip
+
 from conftest import CONTAINER
 
 APP = "TA-uk-open-data"
@@ -296,6 +298,7 @@ def _settle(splunk):
 
 @pytest.fixture(scope="module")
 def upgrade(splunk):
+    release_skip.skip_if_build_is_release()  # this build IS the latest release: nothing to upgrade from
     assert os.path.isfile(os.path.join(NEW_BUILD, "default", "app.conf")), f"no build at {NEW_BUILD}"
     work = tempfile.mkdtemp(prefix="upgrade_")
     release_dir = _extract(_release_tarball(work), work)
@@ -504,6 +507,10 @@ def test_the_release_national_checkpoint_is_what_the_old_format_says(upgrade):
     # Precondition, and a positive control: the old checkpoint is one number, the start of the
     # newest period the release indexed with an actual, so the tests below start from it.
     cp = _release_ci(upgrade)["checkpoint"]
+    if isinstance(cp, dict) and "last_generation_from" in cp:
+        # Once the latest release is itself past the checkpoint change, there is no old format
+        # left to migrate from; the tests below still start from its last_actual_from.
+        pytest.skip(f"the latest release already writes the two-key checkpoint ({sorted(cp)}): no old format to check")
     assert set(cp) == {"last_actual_from"}, f"unexpected release checkpoint keys: {cp!r}"
     with_actual = [epoch(e["from"]) for e in _release_ci(upgrade)["national"] if e["actual"] is not None]
     assert with_actual and cp["last_actual_from"] == max(with_actual), (cp, max(with_actual or [0]))
