@@ -73,9 +73,15 @@ and emits one event per half-hourly settlement period:
 {"from":"2026-06-02T13:30Z","fuel":"wind","perc":17}
 ```
 
-The checkpoint tracks the latest **settled** period (one with a non-null
-`actual`), so the most recent forecast-only periods are re-emitted once until
-their actual value settles — then never again.
+Each national period is indexed **once, when it has settled** (its `actual` is
+published), usually 30 to 60 minutes after the period starts. The period in
+progress is not indexed with its forecast alone. A finished period that still
+has no `actual` after 6 hours is skipped, so it cannot hold the checkpoint back.
+Generation mix is indexed once per finished period. Each endpoint keeps its own
+checkpoint (`last_actual_from`, `last_generation_from`), so a failed generation
+request does not repeat the national events. For the forecast of the current or
+next half hour, query the API directly (the regional input also indexes finished
+periods only).
 
 ### Inputs tab → **NHS A&E (monthly)**
 | Field | Default | Notes |
@@ -199,9 +205,11 @@ AppInspect, and attaches the package to GitHub Releases (see `.github/workflows`
 
 - **Indexes are not auto-created** — create `carbonintensity` and `nhsengland` first.
 - **Single-instance off** — inputs run per-stanza; run on a forwarder, indexer, or standalone.
-- Carbon Intensity national data legitimately stores a forecast snapshot and a
-  later settled snapshot per period; dashboards should take the latest
-  (`| sort -_time | head 1` per period, or `avg(actual)` which ignores nulls).
+- Carbon Intensity national data has one event per settled period from this
+  version on. Versions before it also wrote a forecast-only snapshot of recent
+  periods, so data indexed by them can hold two events per period; take the
+  latest per period (`| sort -_time | head 1` per period, or `avg(actual)`,
+  which ignores nulls).
 - NHS data is monthly and ~6 weeks in arrears; the input will pick up each new
   month automatically once NHS England publishes it.
 - Both NHS inputs remember months, not files: a month NHS England later revises

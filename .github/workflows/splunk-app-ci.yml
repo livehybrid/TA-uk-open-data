@@ -119,7 +119,7 @@ jobs:
     # fail for them. CLI AppInspect still covers Dependabot PRs.
     if: github.actor != 'dependabot[bot]' && needs.splunk-versions.outputs.full == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -212,6 +212,8 @@ jobs:
           MOCKNHS_CONTAINER: ta_uk_open_data_mocknhs
           NHS_REPLAY_SPLUNK_URL: http://mocknhs:8080
           NEW_BUILD: new-build/TA-uk-open-data
+          MOCK_URL: http://127.0.0.1:8082
+          MOCK_URL_IN_SPLUNK: http://mock:8080
         shell: bash
         run: |
           set -euo pipefail

@@ -20,8 +20,8 @@ base_url, written over REST into the app's local/. A profile (/p/<profile>) sele
 mock's behaviour and keeps the request log of one test apart from the next. There is no
 credential in this add-on (the API is open), so there is no secret to keep out of the logs.
 
-Two tests are strict xfails: they state what the add-on should do and it does not today
-(see their reasons). They fail the suite if they ever pass, so the fix must remove the mark.
+Two tests (no event indexed twice; a failed /generation does not repeat the national events)
+held two defects of carbon_intensity as strict xfails; they are fixed and now ordinary tests.
 """
 from __future__ import annotations
 
@@ -332,11 +332,6 @@ def test_regional_indexes_every_finished_period_once_for_the_chosen_regions(two_
             want["shortname"], want["intensity"]["forecast"], want["intensity"]["index"], mix["wind"], mix["gas"]), e["from"]
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "carbon_intensity indexes the half hour in progress on every run (its actual is null, so the "
-    "checkpoint stays behind it) and writes the generation mix of every period after the checkpoint "
-    "again. Two runs inside one half hour index it twice. Fixed when the period is skipped until it "
-    "has finished, or the checkpoint follows it; then remove this mark."))
 def test_national_and_generation_no_event_indexed_twice(two_runs):
     first = ok_requests(two_runs["profile"], "intensity")[0]
     if all(p["finished"] for p in first["served"]):
@@ -423,11 +418,6 @@ def test_empty_window_indexes_nothing_and_does_not_move_the_checkpoint(splunk, e
     assert not errors, "an empty answer was reported as a failure"
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "carbon_intensity writes the national events, then asks for the generation mix; if that request "
-    "fails it logs the error and leaves the checkpoint where it was, so the next run writes every "
-    "national event again. Fixed when the checkpoint is saved after the events of a request are "
-    "written, or both requests are made before anything is written; then remove this mark."))
 def test_generation_failure_after_national_events_does_not_duplicate_them(splunk, endpoint, inputs):
     profile = new_profile("genfail")
     endpoint(profile)
