@@ -21,6 +21,8 @@ services:
     depends_on:
       mocknhs:
         condition: service_healthy
+      mock:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fsk", "https://localhost:8089/services/server/info", "-u", "admin:${SPLUNK_PASSWORD:-Changeme1!}"]
       interval: 10s
@@ -46,3 +48,14 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+
+  mock:
+    # Mock Carbon Intensity API (docker/mock/mock_carbon_intensity.py), used by
+    # tests/test_mock_e2e.py. The add-on reaches it as http://mock:8080 through
+    # ta_uk_open_data_endpoints.conf [carbonintensity] base_url, which the tests
+    # write; the tests read /__mock/requests from the runner on port 8082.
+    build: ./mock
+    container_name: ta_uk_open_data_mock
+    hostname: mock
+    ports:
+      - "8082:8080"

@@ -11,6 +11,8 @@ the built add-on mounted, then proves the add-on works against a live instance.
 | `test_modinput_scheme.py` | Each packaged script runs under Splunk's Python (`--scheme`) — proves vendored libs import in-container | none |
 | `test_live_carbon_intensity.py` | Creates a real `carbon_intensity` input, lets splunkd run it against `api.carbonintensity.org.uk`, asserts events are **indexed** with extracted fields | egress |
 | `test_live_open_data.py` | Real `nhs_ae`, `carbon_intensity_regional` and `nhs_ambulance` inputs against the live sources. Checks every published month / region / period is indexed exactly once (also after later runs), and compares field values with the test's own parse of the same CSVs and a different Carbon Intensity endpoint | egress |
+| `test_installed_version.py` | The running app reports the version the packaged tarball declares (CI installs the `dist` tarball, not a second build) | none |
+| `test_mock_e2e.py` | Both Carbon Intensity inputs against `docker/mock/mock_carbon_intensity.py`, whose data is a pure function of the request: every finished period indexed once across two runs, checkpoint resumes, 429/503 recovery, upstream down, empty window. Oracle is the mock's request log (`/__mock/requests`), not the add-on's log | none (mock) |
 
 The live test fails only when *our* pipeline is broken. If the upstream public
 API is unreachable from the runner it **skips** (with the reason logged by the

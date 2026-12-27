@@ -1,7 +1,9 @@
 import import_declare_test  # noqa: F401  (path bootstrap — must be first)
 
+import configparser
 import json
 import os
+import re
 import sys
 import time
 import urllib.request
@@ -10,6 +12,7 @@ from calendar import timegm
 from splunklib.modularinput import Argument, Event, EventWriter, Scheme, Script
 
 API = "https://api.carbonintensity.org.uk"
+ENDPOINTS_CONF = "ta_uk_open_data_endpoints"
 ST_NATIONAL = "carbonintensity:national"
 ST_GENERATION = "carbonintensity:generation"
 
@@ -21,6 +24,26 @@ def _iso(epoch):
 def _epoch(iso):
     # "2026-05-09T17:30Z"
     return timegm(time.strptime(iso.replace("Z", "GMT"), "%Y-%m-%dT%H:%M%Z"))
+
+
+def api_base():
+    """Where api.carbonintensity.org.uk is fetched from: the real API unless overridden.
+
+    An optional app conf, ta_uk_open_data_endpoints.conf, stanza [carbonintensity],
+    key base_url, replaces the scheme and host of every Carbon Intensity request
+    (the same override the NHS inputs have under [nhs]). Read from default/ then
+    local/ of this app on every call. Absent or empty means the real API. Used for
+    a mirror or proxy, and by CI, which points it at a mock upstream.
+    """
+    app = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    conf = configparser.ConfigParser(interpolation=None)
+    conf.read([os.path.join(app, d, ENDPOINTS_CONF + ".conf") for d in ("default", "local")])
+    value = conf.get("carbonintensity", "base_url", fallback="").strip()
+    if not value:
+        return API
+    if not re.match(r"^https?://[^/]+", value):
+        raise ValueError("%s.conf [carbonintensity] base_url must be an http(s) URL, got %r" % (ENDPOINTS_CONF, value))
+    return value.rstrip("/")
 
 
 def _get(url):
@@ -95,7 +118,7 @@ class CarbonIntensity(Script):
             emitted = 0
             new_last_actual = checkpoint
             try:
-                ni = _get("%s/intensity/%s/%s" % (API, frm, to))
+                ni = _get("%s/intensity/%s/%s" % (api_base(), frm, to))
                 for d in ni.get("data", []):
                     fe = _epoch(d["from"])
                     if fe <= checkpoint:
@@ -114,7 +137,7 @@ class CarbonIntensity(Script):
                     if it.get("actual") is not None and fe > new_last_actual:
                         new_last_actual = fe
 
-                ge = _get("%s/generation/%s/%s" % (API, frm, to))
+                ge = _get("%s/generation/%s/%s" % (api_base(), frm, to))
                 for d in ge.get("data", []):
                     fe = _epoch(d["from"])
                     if fe <= checkpoint:
