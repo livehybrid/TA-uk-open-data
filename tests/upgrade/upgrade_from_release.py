@@ -46,6 +46,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
+import warnings
 from calendar import timegm
 from collections import Counter
 
@@ -324,6 +325,19 @@ def upgrade(splunk):
         out["replay_before"] = len(out["release_replay"])
         out["ci_release"] = ci_state(splunk)
         out["ci_release_at"] = time.time()
+        # The release's run settled the newest finished period (its checkpoint). Wait until at least
+        # one more period has finished, so there is always a finished period after the checkpoint
+        # for this build to pick up whatever the time of day: otherwise a test run late in a half hour
+        # has nothing to compare, and the tests could not tell a gap from "nothing to do". At most
+        # about 30 minutes; the release's input has an hour's interval, so it does not run meanwhile.
+        cp = out["ci_release"]["checkpoint"]
+        out["ci_waited"] = 0
+        if isinstance(cp, dict) and "last_actual_from" in cp:
+            until = int(cp["last_actual_from"]) + 2 * PERIOD + 45
+            out["ci_waited"] = int(min(max(0, until - time.time()), 2100))
+            time.sleep(out["ci_waited"])
+        warnings.warn(f"upgrade timing: the release ran at {iso(out['ci_release_at'])}, checkpoint "
+                      f"{cp!r}, waited {out['ci_waited']} s before installing this build")
         # Only now point the carbon inputs at the mock: the release ignores this override (it has
         # no base_url seam), this build reads it, so its first run is a run against the mock.
         base = {"base_url": f"{MOCK_IN_SPLUNK}/p/{CI_PROFILE}"}
