@@ -72,7 +72,6 @@
                 {
                     "name": "carbon_intensity",
                     "title": "Carbon Intensity",
-                    "description": "Poll the UK Carbon Intensity API and index national intensity + generation mix (half-hourly).",
                     "entity": [
                         {
                             "type": "text",
@@ -141,7 +140,6 @@
                 {
                     "name": "carbon_intensity_regional",
                     "title": "Carbon Intensity (regional)",
-                    "description": "Poll the UK Carbon Intensity API and index intensity + generation mix for each GB region (half-hourly).",
                     "entity": [
                         {
                             "type": "text",
@@ -225,7 +223,6 @@
                 {
                     "name": "nhs_ae",
                     "title": "NHS A&E (monthly)",
-                    "description": "Download NHS England monthly A&E attendance CSVs and index any months not already loaded.",
                     "entity": [
                         {
                             "type": "text",
@@ -292,7 +289,6 @@
                 {
                     "name": "nhs_ambulance",
                     "title": "NHS Ambulance (monthly)",
-                    "description": "Download the NHS England Ambulance Quality Indicators (AmbSYS) time series and index any months not already loaded.",
                     "entity": [
                         {
                             "type": "text",
