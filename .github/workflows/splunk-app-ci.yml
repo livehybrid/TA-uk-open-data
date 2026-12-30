@@ -191,6 +191,23 @@ jobs:
           MOCK_URL_IN_SPLUNK: http://mock:8080
         run: pytest tests/ -v -ra
 
+      # Browser checks of the UCC Configuration and Inputs pages, on the same Splunk
+      # (after pytest, so neither suite sees the other's changes; before the upgrade
+      # test, which swaps the app). Inputs made here run once against the mocks.
+      - name: Browser tests (Playwright)
+        if: ${{ !cancelled() }}
+        uses: livehybrid/deploy-splunk-app-action/playwright@v1
+        env:
+          SPLUNK_WEB_URL: http://localhost:8000
+          SPLUNK_MGMT_URL: https://localhost:8089
+          SPLUNK_USER: admin
+          SPLUNK_PASSWORD: Changeme1!
+          MOCK_URL_IN_SPLUNK: http://mock:8080
+          NHS_REPLAY_SPLUNK_URL: http://mocknhs:8080
+        with:
+          ucc-helpers: ucc/ucc-helpers.js
+          artifact-name: e2e-results-${{ matrix.splunk }}
+
       - name: Inputs ran on the expected Python
         uses: livehybrid/deploy-splunk-app-action/splunk-docker/expected-python@v1
         with:
