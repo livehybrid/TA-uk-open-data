@@ -10,7 +10,7 @@
                     "entity": [
                         {
                             "type": "singleSelect",
-                            "label": "Log level",
+                            "label": "Verbosity",
                             "field": "loglevel",
                             "defaultValue": "INFO",
                             "options": {
@@ -130,7 +130,7 @@
                                     "errorMsg": "1-30 days.",
                                     "range": [
                                         1,
-                                        30
+                                        31
                                     ]
                                 }
                             ]
@@ -206,7 +206,7 @@
                         {
                             "type": "text",
                             "field": "regions",
-                            "label": "Regions",
+                            "label": "Region ids",
                             "required": false,
                             "defaultValue": "",
                             "help": "Comma-separated region ids, empty for all 18: 1-14 the DNO regions (e.g. 13 London), 15 England, 16 Scotland, 17 Wales, 18 GB.",
@@ -271,6 +271,7 @@
                         {
                             "type": "text",
                             "field": "financial_years",
+                            "encrypted": true,
                             "label": "Financial years",
                             "required": true,
                             "defaultValue": "2025-26,2026-27",
@@ -336,7 +337,7 @@
                         },
                         {
                             "type": "text",
-                            "field": "since",
+                            "field": "from_month",
                             "label": "Since (YYYY-MM)",
                             "required": false,
                             "defaultValue": "",
