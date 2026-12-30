@@ -20,6 +20,15 @@ def test_app_installed_and_enabled(splunk):
     assert content.get("disabled") in (False, 0, "0"), f"{APP} is disabled: {content.get('disabled')}"
 
 
+def test_app_is_visible_so_its_pages_open(splunk):
+    # Splunk Web answers 404 for every view of an app with [ui] is_visible = 0, so
+    # the Configuration and Inputs pages the README sends people to cannot open.
+    # ucc-gen writes is_visible from globalConfig.json meta.isVisible (v1.2.1
+    # shipped 0). Read from splunkd's own app entry, not from the package.
+    content = splunk.entries(f"/services/apps/local/{APP}")[0]["content"]
+    assert content.get("visible") in (True, 1, "1", "true"), f"{APP} is not visible: {content.get('visible')!r}"
+
+
 def test_both_modular_inputs_registered(splunk):
     names = {e["name"] for e in splunk.entries("/services/data/modular-inputs")}
     missing = [i for i in INPUTS if i not in names]
